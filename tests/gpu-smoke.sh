@@ -1,0 +1,1 @@
+../snap/local/bin/gpu-smoke

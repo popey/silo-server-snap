@@ -4,3 +4,4 @@
 /prime/
 /.snapcraft/
 __pycache__/
+/.playwright-mcp/

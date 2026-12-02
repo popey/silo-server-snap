@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+if [[ "$(id -u)" != 0 ]]; then
+    echo 'Run with sudo: snap run silo-server.prepare-revert' >&2
+    exit 1
+fi
+snapctl stop silo-server.silo-server
+"$SNAP/usr/bin/node" "$SNAP/lib/migrate-silo-data.cjs" _daemon_ "$(id -u _daemon_)"
+echo 'Silo is stopped and its data belongs to _daemon_. Revert/install the recovery snap now.'

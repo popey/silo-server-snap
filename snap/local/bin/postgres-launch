@@ -31,12 +31,13 @@ else
     trap - EXIT
 fi
 
-# Peer authentication admits only the snap service user, mapped to the dedicated
-# cluster's silo role. No TCP listener or reusable database password is needed.
+# Silo runs as confined root; PostgreSQL and backups remain _daemon_.
+# The root-owned group of the socket directory admits Silo. Socket permissions
+# allow connecting after that directory check; peer auth still checks the UID.
 printf 'local all silo peer map=silo\n' > "$PGDATA/pg_hba.conf"
-printf 'silo _daemon_ silo\n' > "$PGDATA/pg_ident.conf"
-chmod 0700 "$socket_dir"
+printf 'silo _daemon_ silo\nsilo root silo\n' > "$PGDATA/pg_ident.conf"
+chmod 0770 "$socket_dir"
 exec "$SNAP/usr/lib/postgresql/18/bin/postgres" -D "$PGDATA" \
     -c listen_addresses= -c unix_socket_directories="$socket_dir" \
-    -c unix_socket_permissions=0700 -c logging_collector=off \
+    -c unix_socket_permissions=0777 -c logging_collector=off \
     -c dynamic_shared_memory_type=mmap

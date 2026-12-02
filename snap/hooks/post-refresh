@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+# snapd has stopped services before this hook. Upgrade existing private data
+# before the new root Silo service starts; do not touch PostgreSQL or media.
+exec "$SNAP/usr/bin/node" "$SNAP/lib/migrate-silo-data.cjs" root "$(id -u _daemon_)"

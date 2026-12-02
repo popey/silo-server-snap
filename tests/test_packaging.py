@@ -47,7 +47,9 @@ print("584792" if os.environ.get("TEST_DROPPED") else "0")
 ''')
         self.script("usr/bin/setpriv", '''
 import os, sys
-assert sys.argv[1:5] == ["--clear-groups", "--reuid=_daemon_", "--regid=_daemon_", "--"]
+assert sys.argv[2:5] == ["--reuid=_daemon_", "--regid=_daemon_", "--"]
+assert sys.argv[1] == "--clear-groups", "snapd rejects arbitrary supplementary groups"
+os.environ["TEST_GROUPS"] = sys.argv[1]
 os.environ["TEST_DROPPED"] = "1"
 os.execv(sys.argv[5], sys.argv[5:])
 ''')
@@ -59,11 +61,11 @@ target = pathlib.Path(sys.argv[sys.argv.index("-D") + 1])
 ''')
         capture = '''
 import json, os, sys
-assert os.environ.get("TEST_DROPPED") == "1"
+assert os.environ.get("TEST_DROPPED") == (None if sys.argv[0].endswith("/silo") else "1")
 with open(os.environ["TEST_LOG"], "a") as f:
     f.write(json.dumps({"command": sys.argv, "environment": {
         key: os.environ.get(key) for key in
-        ["DATABASE_URL", "PGDATABASE", "SECRET_KEY", "PORT", "JF_PORT", "ABS_PORT"]
+        ["DATABASE_URL", "PGDATABASE", "SECRET_KEY", "PORT", "JF_PORT", "ABS_PORT", "TEST_GROUPS"]
     }}) + "\\n")
 '''
         for command in ("usr/bin/silo", "usr/lib/postgresql/18/bin/postgres",
@@ -142,6 +144,20 @@ if "-o" in sys.argv:
     sys.exit("install: cannot change owner and permissions: Operation not permitted")
 os.execv("/usr/bin/install", ["install", *sys.argv[1:]])
 ''')
+        self.script("usr/bin/node", '''
+import json, os, sys
+assert sys.argv[1].endswith("/lib/migrate-silo-data.cjs")
+assert sys.argv[2] in ("root", "_daemon_")
+assert sys.argv[3] == "584792"
+path = os.environ["TEST_OWNERS"]
+owners = json.load(open(path))
+target = os.environ["SNAP_COMMON"] + "/silo"
+if owners.get(target, 0) not in (0, 584792):
+    sys.exit("Unexpected owner of service directory")
+owners[target] = 0 if sys.argv[2] == "root" else 584792
+with open(path, "w") as f:
+    json.dump(owners, f)
+''')
         return ownership
 
     def test_install_sets_modes_before_ownership_and_preserves_key_on_retry(self):
@@ -159,8 +175,9 @@ os.execv("/usr/bin/install", ["install", *sys.argv[1:]])
         owners = json.loads(ownership.read_text())
         for directory in ("silo", "postgresql", "run/postgresql"):
             path = self.common / directory
-            self.assertEqual(owners[str(path)], 584792)
-            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o750)
+            self.assertEqual(owners[str(path)], 0 if directory == "silo" else 584792)
+            if directory != "silo":
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o750)
         self.run_script(ROOT / "snap/hooks/install")
         self.assertEqual(key_path.read_bytes(), key)
         self.assertEqual(json.loads(ownership.read_text()), owners)
@@ -194,6 +211,37 @@ os.execv("/usr/bin/install", ["install", *sys.argv[1:]])
         self.run_script(ROOT / "snap/hooks/configure")
         self.assertEqual(self.records(), [["restart", "silo-server"]])
 
+    def test_database_commands_clear_supplementary_groups(self):
+        # snapd permits clearing groups, but rejects arbitrary host GIDs.
+        for command in ("postgres-launch", "pg-dump"):
+            with self.subTest(command=command):
+                self.run_script(self.snap / "bin" / command)
+                self.assertEqual(self.records()[-1]["environment"]["TEST_GROUPS"], "--clear-groups")
+
+    def test_silo_runs_as_root_without_setting_groups(self):
+        self.run_script(self.snap / "bin/silo-launch")
+        self.assertIsNone(self.records()[-1]["environment"]["TEST_GROUPS"])
+
+    def test_refresh_migrates_silo_but_preserves_database_and_key(self):
+        owners = self.mock_confined_ownership({str(self.common / "silo"): 584792,
+                                              str(self.common / "postgresql"): 584792})
+        self.run_script(ROOT / "snap/hooks/post-refresh")
+        migrated = json.loads(owners.read_text())
+        self.assertEqual(migrated[str(self.common / "silo")], 0)
+        self.assertEqual(migrated[str(self.common / "postgresql")], 584792)
+        self.assertEqual((self.common / "secret-key").read_text(), "a" * 64)
+
+    def test_prepare_revert_stops_silo_before_returning_ownership(self):
+        owners = self.mock_confined_ownership({str(self.common / "silo"): 0})
+        self.run_script(self.snap / "bin/prepare-revert")
+        self.assertEqual(self.records(), [["stop", "silo-server.silo-server"]])
+        self.assertEqual(json.loads(owners.read_text())[str(self.common / "silo")], 584792)
+
+    def test_silo_refuses_non_root_invocation(self):
+        self.env["TEST_DROPPED"] = "1"
+        self.run_script(self.snap / "bin/silo-launch", success=False)
+        self.assertFalse(self.log.exists())
+
     def test_invalid_config_does_not_restart_services(self):
         for settings in ({"database.mode": "sqlite"}, {"database.mode": "external"},
                          {"port": "80"}, {"port": "65536"}, {"port": "08090"},
@@ -223,8 +271,10 @@ os.execv("/usr/bin/install", ["install", *sys.argv[1:]])
         self.run_script(self.snap / "bin/postgres-launch")
         self.assertEqual((data / "keep-me").read_text(), "existing database")
         self.assertIn("peer map=silo", (data / "pg_hba.conf").read_text())
-        self.assertEqual((data / "pg_ident.conf").read_text(), "silo _daemon_ silo\n")
+        self.assertEqual((data / "pg_ident.conf").read_text(), "silo _daemon_ silo\nsilo root silo\n")
         self.assertIn("listen_addresses=", self.records()[0]["command"])
+        self.assertIn("unix_socket_permissions=0777", self.records()[0]["command"])
+        self.assertEqual(stat.S_IMODE((self.common / "run/postgresql").stat().st_mode), 0o770)
         self.run_script(self.snap / "bin/silo-launch")
         self.run_script(self.snap / "bin/silo-launch")
         self.assertTrue((self.common / "database-created").exists())

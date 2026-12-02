@@ -1,0 +1,113 @@
+#!/bin/bash
+# Run explicitly inside `sudo snap run --shell silo-server`.
+# Inventory by default; encoding probes use generated frames and discard output.
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: gpu-smoke.sh [--candidate-env] [inventory | vaapi DEVICE | qsv DEVICE |
+                                      nvenc CUDA_INDEX | opencl DEVICE]
+
+DEVICE is an explicit /dev/dri/renderD... path; CUDA_INDEX is an integer.
+--candidate-env adds snapd's NVIDIA library path and the bundled VA-API path
+to this process only. It does not install drivers or change the service.
+vaapi/qsv/nvenc encode 60 synthetic H.264 frames, with a 30-second timeout.
+opencl checks VA-API-derived OpenCL initialization, not HDR tone mapping.
+All output is discarded; no library media, database or service is modified.
+EOF
+}
+
+if [[ "${1:-}" == --help ]]; then
+    usage
+    exit 0
+fi
+: "${SNAP:?Run this script inside the silo-server snap shell}"
+ffmpeg="$SNAP/usr/lib/jellyfin-ffmpeg/ffmpeg"
+[[ -x "$ffmpeg" ]] || { echo 'Bundled FFmpeg not found' >&2; exit 2; }
+if [[ "${1:-}" == --candidate-env ]]; then
+    export LIBVA_DRIVERS_PATH="$SNAP/usr/lib/jellyfin-ffmpeg/lib/dri"
+    export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}/var/lib/snapd/lib/gl"
+    shift
+fi
+
+mode="${1:-inventory}"
+device="${2:-}"
+if (( $# > 2 )); then
+    usage >&2
+    exit 2
+fi
+case "$mode" in
+    inventory)
+        [[ -z "$device" ]] || { usage >&2; exit 2; }
+        ;;
+    vaapi|qsv|opencl)
+        [[ "$device" =~ ^/dev/dri/renderD[0-9]+$ ]] || {
+            echo 'Specify the intended /dev/dri/renderD... device' >&2
+            exit 2
+        }
+        ;;
+    nvenc)
+        [[ "$device" =~ ^[0-9]+$ ]] || {
+            echo 'Specify the intended numeric CUDA device index' >&2
+            exit 2
+        }
+        ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+printf 'UTC: %s\nSnap: %s\n' "$(date -u +%FT%TZ)" "$SNAP"
+id
+printf 'LIBVA_DRIVERS_PATH=%s\nLD_LIBRARY_PATH=%s\n' \
+    "${LIBVA_DRIVERS_PATH:-}" "${LD_LIBRARY_PATH:-}"
+echo 'A pass applies only to this identity, environment and selected device.'
+
+if [[ "$mode" == inventory ]]; then
+    shopt -s nullglob
+    for node in /dev/dri/renderD* /dev/nvidia[0-9]* /dev/nvidiactl /dev/nvidia-uvm; do
+        [[ -c "$node" ]] || continue
+        stat -Lc '%n mode=%a uid=%u gid=%g' -- "$node"
+        if [[ "$node" == /dev/dri/renderD* ]]; then
+            vendor="/sys/class/drm/${node##*/}/device/vendor"
+            if [[ -r "$vendor" ]]; then
+                printf 'PCI vendor: '
+                cat "$vendor"
+            fi
+        fi
+    done
+    "$ffmpeg" -hide_banner -version
+    "$ffmpeg" -hide_banner -hwaccels
+    "$ffmpeg" -hide_banner -encoders
+    "$ffmpeg" -hide_banner -filters
+    echo 'Inventory only: listed backends have NOT been exercised.'
+    exit 0
+fi
+
+args=(-hide_banner -nostdin -loglevel verbose)
+source_args=(-f lavfi -i testsrc2=size=640x360:rate=30)
+output_args=(-frames:v 60 -an -f null -)
+case "$mode" in
+    vaapi)
+        args+=(-init_hw_device "vaapi=va:$device" -filter_hw_device va
+            "${source_args[@]}" -vf 'format=nv12,hwupload' -c:v h264_vaapi)
+        ;;
+    qsv)
+        args+=(-init_hw_device "vaapi=va:$device" -init_hw_device qsv=qs@va
+            -filter_hw_device qs "${source_args[@]}"
+            -vf 'format=nv12,hwupload=extra_hw_frames=64' -c:v h264_qsv)
+        ;;
+    nvenc)
+        args+=(-init_hw_device "cuda=cu:$device" -filter_hw_device cu
+            "${source_args[@]}" -vf 'format=nv12,hwupload' -c:v h264_nvenc)
+        ;;
+    opencl)
+        args+=(-init_hw_device "vaapi=va:$device" -init_hw_device opencl=ocl@va
+            "${source_args[@]}")
+        output_args=(-frames:v 1 -an -f null -)
+        ;;
+esac
+printf 'Command: '
+printf '%q ' "$ffmpeg" "${args[@]}" "${output_args[@]}"
+printf '\n'
+# Use the staged binary: confinement can deny execution of base-snap timeout.
+"$SNAP/usr/bin/timeout" --kill-after=5s 30s "$ffmpeg" "${args[@]}" "${output_args[@]}"
+echo "PASS: $mode probe on $device. Decode, HDR and Silo playback need separate tests."

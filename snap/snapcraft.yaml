@@ -1,20 +1,69 @@
 name: silo-server
 base: core24
 adopt-info: silo
-summary: Self-hosted media streaming with a web UI and Jellyfin-compatible APIs
+summary: Stream your own media with Silo Server — community snap
 description: |
-  Silo organizes and streams your media collection through its web interface
-  and compatible clients. This development build tracks upstream main.
+  Bring your media collection together on your own server. Silo provides a
+  web interface for browsing and streaming, with Jellyfin-compatible APIs
+  for supported clients.
 
-  PostgreSQL with pgvector is bundled and runs on a private Unix socket.
-  An external PostgreSQL server can be selected with snap configuration.
-  Open http://localhost:8090 to complete setup after installation.
+  This community-maintained snap is packaged by Alan Pope. It is not an
+  official build from Silo Media L.L.C.
+
+  Getting started:
+
+  - Install with: sudo snap install silo-server --edge
+  - Open http://localhost:8090 on your server, or http://SERVER:8090 from
+    another device on your LAN or Tailscale network, and create an account.
+  - To access media under /mnt or /media, run:
+    sudo snap connect silo-server:removable-media
+  - Add your media folders in the web interface. The server also needs
+    filesystem permission to read them.
+
+  Changing ports:
+
+  Silo uses port 8090 for the web interface, 8096 for its Jellyfin-compatible
+  API and 13378 for its Audiobookshelf-compatible API. All three ports must
+  be available, or the server may fail to start.
+
+  If Jellyfin already uses 8096, move only Silo's compatibility listener:
+  `sudo snap set silo-server jellyfin-port=8097`
+
+  To change all three listeners, for example:
+  `sudo snap set silo-server port=8091 jellyfin-port=8097 audiobookshelf-port=13379`
+
+  Choose distinct, unused ports between 1024 and 65535. Changes restart the
+  services automatically. In the second example, open http://SERVER:8091.
+  Replace SERVER with the server's hostname or IP address. Network access
+  also depends on your firewall and, when using Tailscale, its access rules.
+
+  PostgreSQL is included and starts automatically. You can also connect to
+  an external PostgreSQL server. Native amd64 and arm64 builds are available;
+  ARM64 requires a 64-bit operating system. Transcoding performance depends
+  on your hardware and media formats.
+
+  Hardware acceleration:
+
+  The snap includes Jellyfin FFmpeg and uses the mesa-2404 graphics provider.
+  Allow graphics-device access with: sudo snap connect silo-server:opengl
+  Intel and AMD use VA-API; Intel QSV and NVIDIA NVENC/NVDEC are also included.
+  NVIDIA requires a working NVIDIA driver on the host. GPU and codec support
+  varies; detection alone does not establish working hardware transcoding.
+
+  The edge channel builds upstream main and may contain breaking changes.
+  Back up your database, encryption key and server data before updating.
+
+  Setup, configuration and backups:
+  https://github.com/popey/silo-server-snap#readme
+
+  Report snap installation and packaging issues:
+  https://github.com/popey/silo-server-snap/issues
 grade: devel
 confinement: strict
 license: AGPL-3.0-or-later
 website: https://siloserver.org
 source-code: https://github.com/Silo-Server/silo-server
-issues: https://github.com/Silo-Server/silo-server/issues
+issues: https://github.com/popey/silo-server-snap/issues
 assumes: [snapd2.61]
 
 # Build natively on each architecture: Silo uses CGO and the web build runs Node.
@@ -39,7 +88,7 @@ package-repositories:
 
 environment:
   PATH: $SNAP/usr/lib/postgresql/18/bin:$SNAP/usr/lib/jellyfin-ffmpeg:$SNAP/usr/bin:$SNAP/bin:$PATH
-  LD_LIBRARY_PATH: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR
+  LD_LIBRARY_PATH: $SNAP/usr/lib/postgresql-runtime:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$LD_LIBRARY_PATH
   SSL_CERT_FILE: $SNAP/etc/ssl/certs/ca-certificates.crt
   SSL_CERT_DIR: $SNAP/etc/ssl/certs
   NODE_OPTIONS: --use-openssl-ca
@@ -48,7 +97,6 @@ environment:
   XDG_CACHE_HOME: $SNAP_COMMON/silo/cache
   npm_config_cache: $SNAP_COMMON/silo/cache/npm
   npm_config_prefix: $SNAP_COMMON/silo/node
-  LIBVA_DRIVERS_PATH: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/dri
 
 layout:
   /var/lib/silo:
@@ -61,16 +109,49 @@ layout:
     bind: $SNAP/usr/lib/jellyfin-ffmpeg
   /usr/share/fonts:
     bind: $SNAP/usr/share/fonts
+  /etc/OpenCL:
+    bind: $SNAP/etc/OpenCL
+  # Intel's ICD names its library by absolute path. An empty directory is
+  # supplied on arm64, where intel-opencl-icd is not staged.
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/intel-opencl:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/intel-opencl
 
 apps:
   silo-server:
     command: bin/silo-launch
+    extensions: [gpu]
+    environment: &gpu-environment
+      LD_LIBRARY_PATH: $SNAP/usr/lib/jellyfin-ffmpeg/lib:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$LD_LIBRARY_PATH
+      LIBVA_DRIVERS_PATH: $SNAP/usr/lib/jellyfin-ffmpeg/lib/dri:$LIBVA_DRIVERS_PATH
+      XDG_DATA_DIRS: $SNAP/usr/lib/jellyfin-ffmpeg/share:$XDG_DATA_DIRS
     daemon: simple
     after: [postgres]
     restart-condition: always
     restart-delay: 10s
     stop-timeout: 2m
     plugs: [network, network-bind, removable-media, opengl]
+  vainfo:
+    command: usr/lib/jellyfin-ffmpeg/vainfo
+    extensions: [gpu]
+    environment: *gpu-environment
+    plugs: [opengl]
+  ffmpeg:
+    command: usr/lib/jellyfin-ffmpeg/ffmpeg
+    extensions: [gpu]
+    environment: *gpu-environment
+    plugs: [opengl, removable-media, network]
+  clinfo:
+    command: usr/bin/clinfo
+    extensions: [gpu]
+    environment: *gpu-environment
+    plugs: [opengl]
+  gpu-smoke:
+    command: bin/gpu-smoke
+    extensions: [gpu]
+    environment: *gpu-environment
+    plugs: [opengl]
+  prepare-revert:
+    command: bin/prepare-revert
   postgres:
     command: bin/postgres-launch
     daemon: simple
@@ -91,6 +172,21 @@ hooks:
     plugs: [network]
 
 parts:
+  gpu-runtime:
+    plugin: nil
+    stage-packages:
+      # Base-snap /usr/bin/timeout is not executable under the app profile.
+      - coreutils
+      - clinfo
+      - on amd64: [intel-opencl-icd]
+    override-build: |
+      craftctl default
+      mkdir -p "$CRAFT_PART_INSTALL/etc/OpenCL/vendors"
+      mkdir -p "$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/intel-opencl"
+      # gpu/cleanup removes empty directories; retain the arm64 layout sources.
+      touch "$CRAFT_PART_INSTALL/etc/OpenCL/vendors/.keep"
+      touch "$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/intel-opencl/.keep"
+
   node:
     plugin: dump
     source:
@@ -122,6 +218,9 @@ parts:
       - PATH: $CRAFT_STAGE/usr/bin:$PATH
       - CGO_ENABLED: "1"
       - GOPROXY: https://proxy.golang.org,direct
+      # Avoid HTTP/2 stream failures seen through build-service proxies.
+      # This is build-only; it does not change Silo's HTTP transport.
+      - GODEBUG: http2client=0
     override-build: |
       set -eu
       revision="$(git rev-parse HEAD)"
@@ -132,7 +231,16 @@ parts:
       npm install --prefix "$CRAFT_PART_BUILD/tooling" --no-audit --no-fund "$manager"
       "$CRAFT_PART_BUILD/tooling/node_modules/.bin/pnpm" --dir web install --frozen-lockfile
       "$CRAFT_PART_BUILD/tooling/node_modules/.bin/pnpm" --dir web run build
-      go mod download
+      attempt=1
+      until timeout --kill-after=15s 5m go mod download; do
+        if [ "$attempt" -ge 3 ]; then
+          echo "Go module download failed after three bounded attempts" >&2
+          exit 1
+        fi
+        echo "Retrying Go module download (attempt $((attempt + 1))/3)" >&2
+        sleep "$((attempt * 5))"
+        attempt=$((attempt + 1))
+      done
       mkdir -p "$CRAFT_PART_INSTALL/usr/bin" "$CRAFT_PART_INSTALL/usr/share/doc/silo-server"
       go build -trimpath -ldflags "-s -w -X github.com/Silo-Server/silo-server/internal/buildinfo.revisionOverride=$revision -X github.com/Silo-Server/silo-server/internal/buildinfo.dirtyOverride=false" -o "$CRAFT_PART_INSTALL/usr/bin/silo" ./cmd/silo/
       printf '%s\n' "$revision" > "$CRAFT_PART_INSTALL/usr/share/doc/silo-server/upstream-revision"
@@ -147,6 +255,15 @@ parts:
 
   postgres:
     plugin: nil
+    # GPU cleanup removes shared ICU/XML libraries. These commands do not use
+    # the graphics provider, so retain private copies outside its cleanup paths.
+    override-build: |
+      craftctl default
+      libdir="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
+      private="$CRAFT_PART_INSTALL/usr/lib/postgresql-runtime"
+      mkdir -p "$private"
+      cp -a "$libdir"/libicu*.so* "$private/"
+      cp -a "$libdir"/libxml2.so* "$private/"
     # Keep the major fixed. Changing it requires a deliberate dump/restore migration.
     stage-packages:
       - postgresql-18

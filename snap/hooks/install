@@ -2,14 +2,14 @@
 set -euo pipefail
 umask 077
 
-# Root owns the parents and the encryption key. Services own only their data.
+# Root owns Silo's data and the key. PostgreSQL retains its own service UID.
 if [[ -L "$SNAP_COMMON/run" ]]; then
     echo 'Refusing symlinked runtime directory' >&2
     exit 1
 fi
 install -d -m 0755 "$SNAP_COMMON/run"
 service_uid="$(id -u _daemon_)"
-for dir in silo postgresql run/postgresql; do
+for dir in postgresql run/postgresql; do
     target="$SNAP_COMMON/$dir"
     if [[ -L "$target" ]]; then
         echo "Refusing symlinked service directory: $target" >&2
@@ -34,6 +34,12 @@ for dir in silo postgresql run/postgresql; do
             ;;
     esac
 done
+if [[ -L "$SNAP_COMMON/silo" ]]; then
+    echo 'Refusing symlinked service directory: silo' >&2
+    exit 1
+fi
+mkdir -p "$SNAP_COMMON/silo"
+"$SNAP/usr/bin/node" "$SNAP/lib/migrate-silo-data.cjs" root "$service_uid"
 if [[ ! -e "$SNAP_COMMON/secret-key" ]]; then
     openssl rand -base64 48 > "$SNAP_COMMON/secret-key.new"
     chmod 0600 "$SNAP_COMMON/secret-key.new"
