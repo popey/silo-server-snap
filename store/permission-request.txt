@@ -1,0 +1,39 @@
+To: trademark@siloserver.org
+Subject: Permission for community-maintained Silo Server snap
+
+Hello Silo team,
+
+I'm Alan Pope (popey on the Snap Store). I've packaged Silo Server as a
+community-maintained snap for Linux and have already uploaded development
+builds to the edge channel under the package name silo-server. Having read
+your brand policy, I'd like to obtain your written permission for the name
+and branding before promoting it further.
+
+Packaging: https://github.com/popey/silo-server-snap
+Store: https://snapcraft.io/silo-server
+
+The recipe builds upstream main for amd64 and arm64, without application
+source patches. It adds snap confinement, service launchers and configuration,
+and bundles PostgreSQL with pgvector, Jellyfin FFmpeg and other dependencies.
+It also supports an external PostgreSQL database. The source revision is
+recorded in each package.
+
+Would you permit me to:
+
+- Continue distributing and updating this community snap as silo-server,
+  with the display title "Silo Server (community snap)"?
+- Retain the Silo name and artwork in the packaged application?
+- Use an official icon on the store listing, rendered at 512 x 512 from
+  your supplied SVG, and screenshots of the application?
+
+The listing will identify me as the packager, say that this is not an
+official Silo Media build, and direct packaging support to my repository.
+Proposed summary: "Stream your own media with Silo Server — community snap".
+
+Please let me know whether you prefer the project icon or app icon for this
+listing, and whether you have approved screenshots or demo media we could use.
+I'd also welcome any conditions or preferred attribution wording. Ideally
+the permission would cover ongoing updates under this packaging arrangement.
+
+Thanks,
+Alan
