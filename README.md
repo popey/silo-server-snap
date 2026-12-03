@@ -4,6 +4,12 @@ Community snap packaging for [Silo Server](https://github.com/Silo-Server/silo-s
 self-hosted media server with a web interface and Jellyfin-compatible APIs.
 Maintained by Alan Pope; this is not an official build from Silo Media L.L.C.
 
+Silo and the Silo logo are trademarks of Silo Media L.L.C., used with permission.
+That permission covers Alan Pope and collaborators on the `silo-server` Snap
+Store listing and its ongoing updates; it does not extend to forks of this
+packaging repository or distribution through other stores. Artwork retains its
+separate [copyright and trademark notice](store/assets/NOTICE.txt).
+
 The snap includes PostgreSQL 18 with pgvector, Jellyfin FFmpeg 8, libvips and
 Node.js 24. It runs with strict confinement on core24. The build recipe targets
 amd64 and arm64.
@@ -25,7 +31,9 @@ on your LAN or Tailscale network. The web listener accepts connections on all
 interfaces; your firewall and Tailscale access rules must permit the connection.
 
 Edge builds track upstream `main` and may contain breaking changes. Back up your
-data before updating.
+data before updating. While Silo is pre-1.0, `main` builds stay on edge. Stable
+is reserved for stable tagged upstream releases; prerelease tags may be
+published to beta or candidate.
 
 ### ARM64 and Raspberry Pi
 
@@ -34,6 +42,19 @@ is not supported. On a Raspberry Pi, use clients that can play your media direct
 to avoid video transcoding. ARM64 package availability does not imply Raspberry
 Pi hardware acceleration: [Jellyfin has deprecated Raspberry Pi hardware
 transcoding support](https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration/#raspberry-pi-hardware-acceleration-support-deprecation).
+
+## Reporting problems
+
+Report snap installation, updates, confinement and bundled dependency problems
+to [this packaging repository's issue tracker](https://github.com/popey/silo-server-snap/issues).
+If you report an application bug to upstream Silo, please explicitly mention
+that you are using the **community snap** and include the version and revision
+from `snap list silo-server`.
+
+The snap builds unmodified upstream Silo source and reports clean upstream
+build information, which does not identify the packaging on its own. Packaging,
+launchers, confinement and bundled dependencies are maintained here. Shipping
+Silo application patches under its branding requires prior agreement with Silo.
 
 ## Configuration
 

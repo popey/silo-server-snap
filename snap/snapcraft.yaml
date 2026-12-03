@@ -10,6 +10,8 @@ description: |
   This community-maintained snap is packaged by Alan Pope. It is not an
   official build from Silo Media L.L.C.
 
+  Silo and the Silo logo are trademarks of Silo Media L.L.C., used with permission.
+
   Getting started:
 
   - Install with: sudo snap install silo-server --edge
@@ -58,11 +60,16 @@ description: |
 
   Report snap installation and packaging issues:
   https://github.com/popey/silo-server-snap/issues
+
+  When reporting application bugs to upstream Silo, please mention that you
+  are using the community snap and include the output of snap list silo-server.
 grade: devel
 confinement: strict
 license: AGPL-3.0-or-later
 website: https://siloserver.org
-source-code: https://github.com/Silo-Server/silo-server
+source-code:
+  - https://github.com/popey/silo-server-snap
+  - https://github.com/Silo-Server/silo-server
 issues: https://github.com/popey/silo-server-snap/issues
 assumes: [snapd2.61]
 

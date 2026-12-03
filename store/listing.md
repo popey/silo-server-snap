@@ -1,6 +1,6 @@
 # Snap Store copy
 
-Draft for review; brand permission pending.
+Store copy for the community snap; Silo name and project icon used with permission.
 
 ## Title
 
@@ -18,6 +18,8 @@ for supported clients.
 
 This community-maintained snap is packaged by Alan Pope. It is not an
 official build from Silo Media L.L.C.
+
+Silo and the Silo logo are trademarks of Silo Media L.L.C., used with permission.
 
 Getting started:
 
@@ -67,3 +69,6 @@ https://github.com/popey/silo-server-snap#readme
 
 Report snap installation and packaging issues:
 https://github.com/popey/silo-server-snap/issues
+
+When reporting application bugs to upstream Silo, please mention that you
+are using the community snap and include the output of snap list silo-server.
