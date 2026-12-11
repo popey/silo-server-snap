@@ -9,6 +9,6 @@ fi
 read_config
 validate_config
 database_environment
-# libpq accepts a connection URL in PGDATABASE. Keep passwords out of argv.
-export PGDATABASE="$DATABASE_URL"
-drop_privileges "$SNAP/usr/lib/postgresql/18/bin/pg_dump" "$@"
+# PGDATABASE is a literal database name, not a parsed connection URL. The helper
+# uses libpq's own URI parser and passes its settings in the child environment.
+drop_privileges "$SNAP/bin/pg-dump-connection" "$@"
