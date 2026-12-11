@@ -1,5 +1,9 @@
 # GPU packaging research and candidate plan
 
+For the 2026-12-09 investigation of upstream's switch to Silo FFmpeg, see
+[SILO-FFMPEG.md](SILO-FFMPEG.md). It records the integration commits, the
+Trixie binary compatibility check and the proposed core24 migration.
+
 Research date: 2026-11-27. The research below informed the implementation now
 in the recipe; see [GPU-CANDIDATE.md](GPU-CANDIDATE.md) for test and rollback
 instructions. The offline audit describes the previous recovery build, not

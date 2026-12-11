@@ -10,7 +10,7 @@ Store listing and its ongoing updates; it does not extend to forks of this
 packaging repository or distribution through other stores. Artwork retains its
 separate [copyright and trademark notice](store/assets/NOTICE.txt).
 
-The snap includes PostgreSQL 18 with pgvector, Jellyfin FFmpeg 8, libvips and
+The snap includes PostgreSQL 18 with pgvector, Silo FFmpeg 8, libvips and
 Node.js 24. It runs with strict confinement on core24. The build recipe targets
 amd64 and arm64.
 
@@ -146,7 +146,8 @@ may play directly or use software transcoding. GPU validation is tracked in
 [the hardware test guide](tests/HARDWARE.md), including Intel, AMD and NVIDIA.
 
 The main build recipe uses the `mesa-2404` graphics provider alongside Jellyfin's
-FFmpeg drivers. Intel OpenCL is included on amd64. These changes take effect in
+GPU drivers and a native core24 build of Silo FFmpeg. Intel OpenCL is included
+on amd64. These changes take effect in
 store installations once a build of this recipe is released to their channel.
 The provider is declared as a dependency. Check its connection with
 `snap connections silo-server`; if it is missing, repair it with:
@@ -170,6 +171,7 @@ same root identity and GPU environment as Silo:
 ```sh
 sudo snap run silo-server.vainfo --display drm --device /dev/dri/renderD128
 sudo snap run silo-server.clinfo -l
+sudo snap run silo-server.gpu-smoke cpu-tonemap
 sudo snap run silo-server.gpu-smoke vaapi /dev/dri/renderD128
 ```
 
@@ -177,8 +179,9 @@ Select the actual render node for your GPU. For Intel, also run
 `sudo snap run silo-server.gpu-smoke qsv /dev/dri/renderD128` with its render
 node; for NVIDIA, run `sudo snap run silo-server.gpu-smoke nvenc 0` with the
 intended CUDA device index. These short synthetic encodes do not read library
-media. AMD Vega M H.264 VA-API encoding has passed; hardware decoding and
-Silo-driven hardware transcoding still need testing. See
+media. The CPU probe exercises Silo's HDR tone mapper without graphics hardware.
+AMD Vega M H.264 VA-API encoding passed with the earlier Jellyfin FFmpeg build;
+the Silo FFmpeg stack needs its own hardware validation. See
 [the hardware test guide](tests/HARDWARE.md) and
 [the candidate test instructions](tests/GPU-CANDIDATE.md) for further checks.
 
@@ -240,6 +243,20 @@ and records the source commit in the snap version and
 `usr/share/doc/silo-server/upstream-revision`. It uses the official PGDG and
 Jellyfin apt repositories for runtime dependencies.
 
+Silo FFmpeg is pinned separately to `8.1.3-silo4`, matching the upstream server's
+integration. It is built natively from Silo's overlay and Jellyfin FFmpeg
+`v8.1.3-2`, with libplacebo and SVT-AV1 dependencies suitable for core24. The
+first build therefore takes longer. The build runs upstream's color tests and
+a CPU HDR-conversion check, and refuses a binary missing the required Silo
+filters. Source revisions and licenses are installed under
+`/snap/silo-server/current/opt/silo-ffmpeg/share/licenses/`.
+
+Both `ffmpeg` and `ffprobe` live under the stable `/opt/silo-ffmpeg/bin` layout
+inside the snap. The launcher selects that path on startup, including after a
+refresh. Diagnostic commands `silo-server.ffmpeg` and `silo-server.ffprobe`
+use the same pair. The older Jellyfin paths remain aliases for compatibility;
+Jellyfin's driver libraries and `vainfo` are retained.
+
 Install the resulting local snap using its filename:
 
 ```sh
@@ -262,9 +279,17 @@ With ShellCheck and Python 3 installed, run:
 
 ```sh
 shellcheck -x snap/hooks/* snap/local/bin/* snap/local/lib/common.sh
+shellcheck snap/build/silo-ffmpeg.sh
 python3 -m unittest discover -s tests -v
+node tests/test_migration.cjs
 ```
 
 The tests exercise installation hooks, configuration, database selection and
 launcher behaviour with simulated snapctl, privilege dropping and database
 executables. Test an installed snap separately for confinement and playback.
+
+For an extracted amd64 snap, `python3 tests/check_ffmpeg.py /path/to/extracted`
+checks the executable dependencies against core24 and mesa-2404, then exercises
+Silo's CPU tone mapper, H.264/HEVC/AV1 encoding and ffprobe. This runs outside confinement;
+it does not establish GPU support. See [SILO-FFMPEG.md](tests/SILO-FFMPEG.md) for
+the migration rationale and validation status.

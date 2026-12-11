@@ -65,7 +65,7 @@ assert os.environ.get("TEST_DROPPED") == (None if sys.argv[0].endswith("/silo") 
 with open(os.environ["TEST_LOG"], "a") as f:
     f.write(json.dumps({"command": sys.argv, "environment": {
         key: os.environ.get(key) for key in
-        ["DATABASE_URL", "PGDATABASE", "SECRET_KEY", "PORT", "JF_PORT", "ABS_PORT", "TEST_GROUPS"]
+        ["DATABASE_URL", "PGDATABASE", "SECRET_KEY", "PORT", "JF_PORT", "ABS_PORT", "TEST_GROUPS", "SILO_FFMPEG_PATH"]
     }}) + "\\n")
 '''
         for command in ("usr/bin/silo", "usr/lib/postgresql/18/bin/postgres",
@@ -221,6 +221,11 @@ with open(path, "w") as f:
     def test_silo_runs_as_root_without_setting_groups(self):
         self.run_script(self.snap / "bin/silo-launch")
         self.assertIsNone(self.records()[-1]["environment"]["TEST_GROUPS"])
+
+    def test_silo_selects_stable_silo_ffmpeg_path(self):
+        self.run_script(self.snap / "bin/silo-launch")
+        self.assertEqual(self.records()[-1]["environment"]["SILO_FFMPEG_PATH"],
+                         "/opt/silo-ffmpeg/bin/ffmpeg")
 
     def test_refresh_migrates_silo_but_preserves_database_and_key(self):
         owners = self.mock_confined_ownership({str(self.common / "silo"): 584792,

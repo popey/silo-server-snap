@@ -46,7 +46,7 @@ description: |
 
   Hardware acceleration:
 
-  The snap includes Jellyfin FFmpeg and uses the mesa-2404 graphics provider.
+  The snap includes Silo FFmpeg and uses the mesa-2404 graphics provider.
   Allow graphics-device access with: sudo snap connect silo-server:opengl
   Intel and AMD use VA-API; Intel QSV and NVIDIA NVENC/NVDEC are also included.
   NVIDIA requires a working NVIDIA driver on the host. GPU and codec support
@@ -94,7 +94,7 @@ package-repositories:
     key-id: 4918AABC486CA052358D778D49023CD01DE21A7B
 
 environment:
-  PATH: $SNAP/usr/lib/postgresql/18/bin:$SNAP/usr/lib/jellyfin-ffmpeg:$SNAP/usr/bin:$SNAP/bin:$PATH
+  PATH: $SNAP/opt/silo-ffmpeg/bin:$SNAP/usr/lib/postgresql/18/bin:$SNAP/usr/lib/jellyfin-ffmpeg:$SNAP/usr/bin:$SNAP/bin:$PATH
   LD_LIBRARY_PATH: $SNAP/usr/lib/postgresql-runtime:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$LD_LIBRARY_PATH
   SSL_CERT_FILE: $SNAP/etc/ssl/certs/ca-certificates.crt
   SSL_CERT_DIR: $SNAP/etc/ssl/certs
@@ -106,6 +106,8 @@ environment:
   npm_config_prefix: $SNAP_COMMON/silo/node
 
 layout:
+  /opt/silo-ffmpeg:
+    bind: $SNAP/opt/silo-ffmpeg
   /var/lib/silo:
     bind: $SNAP_COMMON/silo
   /usr/share/postgresql:
@@ -128,7 +130,7 @@ apps:
     command: bin/silo-launch
     extensions: [gpu]
     environment: &gpu-environment
-      LD_LIBRARY_PATH: $SNAP/usr/lib/jellyfin-ffmpeg/lib:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$LD_LIBRARY_PATH
+      LD_LIBRARY_PATH: $SNAP/opt/silo-ffmpeg/lib:$SNAP/usr/lib/jellyfin-ffmpeg/lib:$SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$SNAP/usr/lib:$SNAP/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR:$LD_LIBRARY_PATH
       LIBVA_DRIVERS_PATH: $SNAP/usr/lib/jellyfin-ffmpeg/lib/dri:$LIBVA_DRIVERS_PATH
       XDG_DATA_DIRS: $SNAP/usr/lib/jellyfin-ffmpeg/share:$XDG_DATA_DIRS
     daemon: simple
@@ -143,7 +145,12 @@ apps:
     environment: *gpu-environment
     plugs: [opengl]
   ffmpeg:
-    command: usr/lib/jellyfin-ffmpeg/ffmpeg
+    command: opt/silo-ffmpeg/bin/ffmpeg
+    extensions: [gpu]
+    environment: *gpu-environment
+    plugs: [opengl, removable-media, network]
+  ffprobe:
+    command: opt/silo-ffmpeg/bin/ffprobe
     extensions: [gpu]
     environment: *gpu-environment
     plugs: [opengl, removable-media, network]
@@ -179,6 +186,210 @@ hooks:
     plugs: [network]
 
 parts:
+  silo-ffmpeg-overlay:
+    plugin: nil
+    source: https://github.com/Silo-Server/silo-ffmpeg.git
+    source-tag: v8.1.3-silo4
+    source-depth: 1
+    override-build: |
+      set -eu
+      dest="$CRAFT_PART_INSTALL/usr/src/silo-ffmpeg-overlay"
+      mkdir -p "$dest"
+      cp -a src tests scripts UPSTREAM.env LICENSE.md NOTICE COPYING.GPLv3 COPYING.LGPLv2.1 "$dest/"
+      git rev-parse HEAD > "$dest/revision"
+    prime: ["-*"]
+
+  ffmpeg-vulkan-headers:
+    plugin: cmake
+    source: https://github.com/KhronosGroup/Vulkan-Headers.git
+    source-tag: v1.4.355
+    source-depth: 1
+    build-packages: [build-essential]
+    cmake-parameters:
+      - -DCMAKE_INSTALL_PREFIX=/usr
+      - -DVULKAN_HEADERS_ENABLE_MODULE=NO
+      - -DVULKAN_HEADERS_ENABLE_TESTS=NO
+    override-build: |
+      craftctl default
+      doc="$CRAFT_PART_INSTALL/opt/silo-ffmpeg/share/licenses/vulkan-headers"
+      mkdir -p "$doc"
+      cp "$CRAFT_PART_SRC/LICENSE.md" "$CRAFT_PART_SRC"/LICENSES/* "$doc/"
+      git -C "$CRAFT_PART_SRC" rev-parse HEAD > "$doc/SOURCE"
+    prime: [opt/silo-ffmpeg/share/licenses]
+
+  ffmpeg-nv-codec-headers:
+    plugin: make
+    source: https://github.com/FFmpeg/nv-codec-headers.git
+    source-tag: n13.0.19.1
+    source-depth: 1
+    make-parameters: [PREFIX=/usr]
+    override-build: |
+      craftctl default
+      doc="$CRAFT_PART_INSTALL/opt/silo-ffmpeg/share/licenses/nv-codec-headers"
+      mkdir -p "$doc"
+      for header in "$CRAFT_PART_SRC"/include/ffnvcodec/*.h; do
+        awk '1; /\*\// {exit}' "$header" > "$doc/$(basename "$header").LICENSE"
+      done
+      git -C "$CRAFT_PART_SRC" rev-parse HEAD > "$doc/SOURCE"
+    prime: [opt/silo-ffmpeg/share/licenses]
+
+  ffmpeg-svt-av1:
+    plugin: cmake
+    source: https://gitlab.com/AOMediaCodec/SVT-AV1.git
+    source-tag: v2.3.0
+    source-depth: 1
+    build-packages: [build-essential, nasm]
+    cmake-parameters:
+      - -DCMAKE_INSTALL_PREFIX=/opt/silo-ffmpeg
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=ON
+      - -DBUILD_APPS=OFF
+      - -DNATIVE=OFF
+    override-build: |
+      craftctl default
+      doc="$CRAFT_PART_INSTALL/opt/silo-ffmpeg/share/licenses/svt-av1"
+      mkdir -p "$doc"
+      for file in "$CRAFT_PART_SRC"/LICENSE* "$CRAFT_PART_SRC"/COPYING* "$CRAFT_PART_SRC"/NOTICE* "$CRAFT_PART_SRC"/PATENTS*; do
+        if [ -f "$file" ]; then cp "$file" "$doc/"; fi
+      done
+      mkdir -p "$doc/third_party"
+      (
+        cd "$CRAFT_PART_SRC/third_party"
+        find . -type f \( -iname '*license*' -o -iname '*copying*' -o -iname '*notice*' \) \
+          -exec cp --parents '{}' "$doc/third_party/" \;
+      )
+      git -C "$CRAFT_PART_SRC" rev-parse HEAD > "$doc/SOURCE"
+    prime:
+      - -opt/silo-ffmpeg/include
+      - -opt/silo-ffmpeg/lib/pkgconfig
+
+  ffmpeg-libplacebo:
+    after: [ffmpeg-vulkan-headers]
+    plugin: meson
+    source: https://code.videolan.org/videolan/libplacebo.git
+    source-tag: v7.360.1
+    source-depth: 1
+    build-packages: [build-essential, meson, ninja-build, python3-jinja2, python3-mako, libshaderc-dev, libvulkan-dev]
+    meson-parameters:
+      - --prefix=/opt/silo-ffmpeg
+      - --libdir=lib
+      - --default-library=static
+      - --buildtype=release
+      - -Dvulkan=enabled
+      - -Dvk-proc-addr=enabled
+      - -Dvulkan-registry=$CRAFT_STAGE/usr/share/vulkan/registry/vk.xml
+      - -Dshaderc=enabled
+      - -Dglslang=disabled
+      - -Ddemos=false
+      - -Dtests=false
+      - -Dbench=false
+      - -Dfuzz=false
+      - -Dd3d11=disabled
+      - -Dopengl=disabled
+      - -Dlcms=disabled
+      - -Ddovi=enabled
+      - -Dlibdovi=disabled
+      - -Dxxhash=disabled
+      - -Dunwind=disabled
+    build-environment:
+      - CFLAGS: -I$CRAFT_STAGE/usr/include
+    override-build: |
+      set -eu
+      sed -i 's/DPL_EXPORT/DPL_STATIC/' "$CRAFT_PART_SRC/src/meson.build"
+      craftctl default
+      pc="$CRAFT_PART_INSTALL/opt/silo-ffmpeg/lib/pkgconfig/libplacebo.pc"
+      sed -i "s|^Libs: .*|& $(pkg-config --libs shaderc) -lvulkan -lstdc++ -lm -lpthread -ldl|" "$pc"
+      doc="$CRAFT_PART_INSTALL/opt/silo-ffmpeg/share/licenses/libplacebo"
+      mkdir -p "$doc/fast_float"
+      cp "$CRAFT_PART_SRC/LICENSE" "$doc/"
+      cp "$CRAFT_PART_SRC"/3rdparty/fast_float/LICENSE-* "$doc/fast_float/"
+      git -C "$CRAFT_PART_SRC" rev-parse HEAD > "$doc/SOURCE"
+      git -C "$CRAFT_PART_SRC" submodule status --recursive >> "$doc/SOURCE"
+    prime:
+      - opt/silo-ffmpeg/share/licenses
+
+  silo-ffmpeg:
+    after: [silo-ffmpeg-overlay, ffmpeg-nv-codec-headers, ffmpeg-libplacebo, ffmpeg-svt-av1]
+    plugin: nil
+    source: https://github.com/jellyfin/jellyfin-ffmpeg.git
+    source-tag: v8.1.3-2
+    source-depth: 1
+    build-packages:
+      - build-essential
+      - pkg-config
+      - quilt
+      - nasm
+      - clang-18
+      - llvm-18
+      - libass-dev
+      - libbluray-dev
+      - libchromaprint-dev
+      - libdav1d-dev
+      - libdrm-dev
+      - libfontconfig1-dev
+      - libfreetype6-dev
+      - libfribidi-dev
+      - libgmp-dev
+      - libgnutls28-dev
+      - libharfbuzz-dev
+      - libmp3lame-dev
+      - libopenmpt-dev
+      - libopus-dev
+      - libshaderc-dev
+      - libtheora-dev
+      - libva-dev
+      - libvorbis-dev
+      - libvpx-dev
+      - libvulkan-dev
+      - libwebp-dev
+      - libx264-dev
+      - libx265-dev
+      - libxml2-dev
+      - libzimg-dev
+      - libzvbi-dev
+      - ocl-icd-opencl-dev
+      - opencl-headers
+      - on amd64: [libvpl-dev]
+    stage-packages:
+      - libass9
+      - libbluray2
+      - libchromaprint1
+      - libdav1d7
+      - libdrm2
+      - libfontconfig1
+      - libfreetype6
+      - libfribidi0
+      - libgmp10
+      - libgnutls30t64
+      - libharfbuzz0b
+      - libmp3lame0
+      - libopenmpt0t64
+      - libopus0
+      - libshaderc1
+      - libtheora0
+      - libva2
+      - libva-drm2
+      - libvorbis0a
+      - libvorbisenc2
+      - libvpx9
+      - libvulkan1
+      - libwebp7
+      - libwebpmux3
+      - libx264-164
+      - libx265-199
+      - libxml2
+      - libzimg2
+      - libzvbi0t64
+      - ocl-icd-libopencl1
+      - on amd64: [libvpl2]
+    override-build: |
+      bash "$CRAFT_PROJECT_DIR/snap/build/silo-ffmpeg.sh"
+    prime:
+      - -opt/silo-ffmpeg/include
+      - -opt/silo-ffmpeg/lib/pkgconfig
+      - -opt/silo-ffmpeg/lib/*.a
+
   gpu-runtime:
     plugin: nil
     stage-packages:
@@ -259,6 +470,10 @@ parts:
       - fonts-noto-core
       - fontconfig
       - git
+    stage:
+      # Keep Jellyfin's matched GPU drivers and vainfo, but use Silo's tools.
+      - -usr/lib/jellyfin-ffmpeg/ffmpeg
+      - -usr/lib/jellyfin-ffmpeg/ffprobe
 
   postgres:
     plugin: nil

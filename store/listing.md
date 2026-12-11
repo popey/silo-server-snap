@@ -55,7 +55,7 @@ on your hardware and media formats.
 
 Hardware acceleration:
 
-The snap includes Jellyfin FFmpeg and uses the mesa-2404 graphics provider.
+The snap includes Silo FFmpeg and uses the mesa-2404 graphics provider.
 Allow graphics-device access with: sudo snap connect silo-server:opengl
 Intel and AMD use VA-API; Intel QSV and NVIDIA NVENC/NVDEC are also included.
 NVIDIA requires a working NVIDIA driver on the host. GPU and codec support

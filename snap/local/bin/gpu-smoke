@@ -5,7 +5,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: gpu-smoke.sh [--candidate-env] [inventory | vaapi DEVICE | qsv DEVICE |
+Usage: gpu-smoke.sh [--candidate-env] [inventory | cpu-tonemap | vaapi DEVICE | qsv DEVICE |
                                       nvenc CUDA_INDEX | opencl DEVICE]
 
 DEVICE is an explicit /dev/dri/renderD... path; CUDA_INDEX is an integer.
@@ -13,6 +13,7 @@ DEVICE is an explicit /dev/dri/renderD... path; CUDA_INDEX is an integer.
 to this process only. It does not install drivers or change the service.
 vaapi/qsv/nvenc encode 60 synthetic H.264 frames, with a 30-second timeout.
 opencl checks VA-API-derived OpenCL initialization, not HDR tone mapping.
+cpu-tonemap exercises Silo's HDR-to-SDR filter and resize without a GPU.
 All output is discarded; no library media, database or service is modified.
 EOF
 }
@@ -22,7 +23,7 @@ if [[ "${1:-}" == --help ]]; then
     exit 0
 fi
 : "${SNAP:?Run this script inside the silo-server snap shell}"
-ffmpeg="$SNAP/usr/lib/jellyfin-ffmpeg/ffmpeg"
+ffmpeg="$SNAP/opt/silo-ffmpeg/bin/ffmpeg"
 [[ -x "$ffmpeg" ]] || { echo 'Bundled FFmpeg not found' >&2; exit 2; }
 if [[ "${1:-}" == --candidate-env ]]; then
     export LIBVA_DRIVERS_PATH="$SNAP/usr/lib/jellyfin-ffmpeg/lib/dri"
@@ -37,7 +38,7 @@ if (( $# > 2 )); then
     exit 2
 fi
 case "$mode" in
-    inventory)
+    inventory|cpu-tonemap)
         [[ -z "$device" ]] || { usage >&2; exit 2; }
         ;;
     vaapi|qsv|opencl)
@@ -86,6 +87,11 @@ args=(-hide_banner -nostdin -loglevel verbose)
 source_args=(-f lavfi -i testsrc2=size=640x360:rate=30)
 output_args=(-frames:v 60 -an -f null -)
 case "$mode" in
+    cpu-tonemap)
+        args+=("${source_args[@]}" -vf
+            'format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,silo_tonemap=tonemap=bt2390:w=320:h=-2'
+            -c:v libx264)
+        ;;
     vaapi)
         args+=(-init_hw_device "vaapi=va:$device" -filter_hw_device va
             "${source_args[@]}" -vf 'format=nv12,hwupload' -c:v h264_vaapi)

@@ -28,7 +28,7 @@ class GPUProbeTests(unittest.TestCase):
         forbidden_timeout = path_bin / "timeout"
         forbidden_timeout.write_text("#!/bin/sh\necho 'wrong timeout' >&2\nexit 126\n")
         forbidden_timeout.chmod(0o755)
-        ffmpeg = self.root / "usr/lib/jellyfin-ffmpeg/ffmpeg"
+        ffmpeg = self.root / "opt/silo-ffmpeg/bin/ffmpeg"
         ffmpeg.parent.mkdir(parents=True)
         ffmpeg.write_text('''#!/usr/bin/python3
 import json, os, sys
@@ -79,6 +79,15 @@ sys.exit(int(os.environ.get("PROBE_EXIT", "0")))
         self.assertIn("PASS: vaapi", result.stdout)
         args = json.loads(self.log.read_text())
         self.assertIn("h264_vaapi", args)
+
+    def test_cpu_tonemap_exercises_silo_filter_without_gpu(self):
+        result = self.run_probe("cpu-tonemap")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = json.loads(self.log.read_text())
+        self.assertIn("silo_tonemap=tonemap=bt2390:w=320:h=-2",
+                      args[args.index("-vf") + 1])
+        self.assertNotIn("-init_hw_device", args)
+        self.assertIn("PASS: cpu-tonemap", result.stdout)
 
 
 if __name__ == "__main__":

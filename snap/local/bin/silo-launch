@@ -19,7 +19,7 @@ mkdir -p cache plugins transcode downloads
 export SILO_PLUGIN_CACHE_DIR="$SNAP_COMMON/silo/plugins"
 export SILO_TRANSCODE_DIR="$SNAP_COMMON/silo/transcode"
 export SILO_DOWNLOAD_ARTIFACT_DIR="$SNAP_COMMON/silo/downloads"
-export SILO_FFMPEG_PATH="$SNAP/usr/lib/jellyfin-ffmpeg/ffmpeg"
+export SILO_FFMPEG_PATH=/opt/silo-ffmpeg/bin/ffmpeg
 export MODE=integrated
 
 if [[ "$DATABASE_MODE" == bundled ]]; then
