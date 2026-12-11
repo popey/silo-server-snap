@@ -1,0 +1,33 @@
+name: Build candidate snap
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build strict amd64 candidate
+        uses: canonical/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1
+        id: build
+        with:
+          snapcraft-args: --use-lxd
+      - name: Review snap
+        uses: diddlesnaps/snapcraft-review-action@40554b42331cf84dab19ef98c382620427f13482 # v1.3.1
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          isClassic: 'false'
+      - name: Retain candidate for independent runtime validation
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: silo-candidate-amd64
+          path: |
+            ${{ steps.build.outputs.snap }}
+            /home/runner/.local/state/snapcraft/log/
+          retention-days: 14

@@ -71,7 +71,7 @@ with open(os.environ["TEST_LOG"], "a") as f:
     }}) + "\\n")
 '''
         for command in ("usr/bin/silo", "usr/lib/postgresql/18/bin/postgres",
-                        "usr/lib/postgresql/18/bin/pg_dump"):
+                        "usr/lib/postgresql/18/bin/pg_dump", "bin/pg-dump-connection"):
             self.script(command, capture)
         self.script("usr/bin/psql", '''
 import os, pathlib, sys
@@ -334,8 +334,9 @@ target = pathlib.Path(sys.argv[sys.argv.index("-D") + 1])
         self.settings(**{"database.mode": "external", "database.url": url})
         self.run_script(self.snap / "bin/pg-dump", "--format=custom")
         result = self.records()[0]
-        self.assertEqual(result["environment"]["PGDATABASE"], url)
+        self.assertNotEqual(result["environment"]["PGDATABASE"], url)
         self.assertNotIn("password", " ".join(result["command"]))
+        self.assertTrue(result['command'][0].endswith('/bin/pg-dump-connection'))
         self.assertEqual(result["command"][-1], "--format=custom")
 
 

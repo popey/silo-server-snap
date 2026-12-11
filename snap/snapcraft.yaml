@@ -282,3 +282,12 @@ parts:
   launchers:
     plugin: dump
     source: snap/local
+    build-packages: [gcc, libpq-dev]
+    override-build: |
+      set -eu
+      craftctl default
+      gcc -std=c11 -Wall -Wextra -Werror -O2 -I/usr/include/postgresql \
+        "$CRAFT_PART_SRC/lib/pg-dump-connection.c" -lpq \
+        -o "$CRAFT_PART_INSTALL/bin/pg-dump-connection"
+    prime:
+      - -lib/pg-dump-connection.c

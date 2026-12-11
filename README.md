@@ -208,6 +208,13 @@ Make a logical backup (works with either database mode):
 sudo snap run silo-server.pg-dump --format=custom > silo.dump
 ```
 
+The backup wrapper parses the configured URL with libpq and passes connection
+fields in the child environment, keeping passwords out of command arguments.
+It rejects connection options without an environment equivalent, such as
+`sslpassword`, instead of silently ignoring them. The bundled socket and ordinary
+external PostgreSQL URLs, including encoded credentials and multiple hosts, are
+supported by the parser.
+
 Back up `secret-key` separately and securely: the database dump cannot recover
 encrypted credentials without it. Back up persistent Silo files too. Stop the
 snap before taking a filesystem copy of the PostgreSQL cluster; use `pg_dump`
