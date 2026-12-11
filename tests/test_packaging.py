@@ -7,9 +7,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 
 
@@ -281,6 +283,42 @@ with open(path, "w") as f:
         env = self.records()[-1]["environment"]
         self.assertIn(f"host={self.common}/run/postgresql", env["DATABASE_URL"])
         self.assertEqual(env["PORT"], "8090")
+
+    def test_stop_during_init_does_not_start_postgres_afterward(self):
+        self.script("usr/lib/postgresql/18/bin/initdb", '''
+import os, pathlib, sys, time
+root = pathlib.Path(os.environ["SNAP_COMMON"])
+(root / "initializing").touch()
+deadline = time.monotonic() + 5
+while not (root / "finish-init").exists():
+    if time.monotonic() > deadline:
+        sys.exit("fixture release timed out")
+    time.sleep(0.01)
+target = pathlib.Path(sys.argv[sys.argv.index("-D") + 1])
+(target / "PG_VERSION").write_text("18\\n")
+''')
+        with subprocess.Popen([str(self.snap / "bin/postgres-launch")], env=self.env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              start_new_session=True) as process:
+            try:
+                deadline = time.monotonic() + 5
+                while not (self.common / "initializing").exists():
+                    self.assertIsNone(process.poll(), "launcher exited before initdb")
+                    self.assertLess(time.monotonic(), deadline, "initdb fixture not reached")
+                    time.sleep(0.01)
+                # Match stop-mode:sigint: systemd signals the main launcher only,
+                # while initdb is still a foreground child of that shell.
+                process.send_signal(signal.SIGINT)
+                (self.common / "finish-init").touch()
+                stdout, stderr = process.communicate(timeout=5)
+                self.assertNotEqual(process.returncode, 0, stdout + stderr)
+                self.assertFalse(self.log.exists(), "PostgreSQL launched after the stop signal")
+                self.assertFalse((self.common / "postgresql/data").exists())
+                self.assertEqual(list((self.common / "postgresql").glob("init.*")), [])
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
 
     def test_incompatible_cluster_is_preserved_and_refused(self):
         data = self.common / "postgresql/data"

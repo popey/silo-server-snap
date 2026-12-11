@@ -3,6 +3,12 @@ set -euo pipefail
 # shellcheck source=snap/local/lib/common.sh
 source "$SNAP/lib/common.sh"
 
+# systemd can stop this launcher while initdb is still running. Bash otherwise
+# ignores SIGINT while waiting for that child, then execs postgres after the stop
+# request. Defer this trap until the foreground command returns and exit instead;
+# the initialization EXIT trap below removes only its temporary cluster.
+trap 'exit 130' INT
+
 if [[ "$(id -u)" == 0 ]]; then
     read_config
     validate_config
